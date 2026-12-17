@@ -8,10 +8,10 @@
   // ===== 用語表與替換引擎 =====
   // 用語表來自 src/glossary.json、引擎來自 src/engine.js，都由 scripts/build.mjs 在建置時注入，請勿直接修改這裡。
   /*__ENGINE__*/
-  const { protect, restore, needsTranslation } = createEngine(/*__GLOSSARY__*/[]);
+  const { protect, restore, needsTranslation, tokensIntact, inline } = createEngine(/*__GLOSSARY__*/[]);
   const CATEGORY = { '調整': '調整', '不具合修正': '錯誤修正', '調整・不具合修正': '調整・錯誤修正', '新規': '新增' };
-  // v5：句型範本改依實際原文（⇒ 句型、條列標記），舊版快取的譯文不再沿用
-  const CACHE_PREFIX = 'sf6-bc-zh-v5:';
+  // v6：術語表修正、占位符檢查、斷行合併，舊版快取的譯文不再沿用
+  const CACHE_PREFIX = 'sf6-bc-zh-v6:';
   const PANEL_ID = 'sf6-bc-zh-panel';
 
   if (!/\/6\/buckler\/[^/]+\/battle_change/.test(location.pathname)) {
@@ -35,6 +35,15 @@
     String(s ?? '')
       .split(/<br\s*\/?>/i)
       .map((x) => x.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim());
+  // 翻譯單位：官網常在句子中間換行（行尾是「、」），分開翻會變成兩個半句、意思跑掉，
+  // 所以把行尾是「、」的行和下一行併成一句（下一行是空行或「①」「※」開頭的條列時不併）
+  const toSegments = (s) =>
+    brToLines(s).reduce((acc, line) => {
+      const prev = acc[acc.length - 1];
+      if (prev && /[、，]$/.test(prev) && line && !splitMarker(line).marker) acc[acc.length - 1] = prev + line;
+      else acc.push(line);
+      return acc;
+    }, []);
 
   // ===== 介面 =====
   const panel = document.createElement('div');
@@ -95,8 +104,12 @@
   let translator = null;
   const memo = new Map();
   async function trPlain(s) {
-    const { text: p, used } = protect(s);
-    return restore(needsTranslation(p) ? await translator.translate(p) : p, used);
+    const { text: p, used, direct } = protect(s);
+    if (!needsTranslation(p, direct)) return restore(p, used);
+    const out = await translator.translate(p);
+    if (tokensIntact(p, out)) return restore(out, used);
+    // 機翻吃掉或複製了占位符（實測長句常發生），改成譯名直接寫進原文再翻一次
+    return (await translator.translate(inline(p, used))).trim();
   }
   // 一行可能有多句；只要有一句符合固定句型，就逐句處理：符合的句子套範本，其餘照舊機翻。
   // 都不符合時整行一起機翻，保留句子之間的上下文。行首的「①」「※」先拆下來，翻完再接回。
@@ -122,7 +135,7 @@
     return marker + out;
   }
   async function tr(text) {
-    const lines = brToLines(text);
+    const lines = toSegments(text);
     const out = [];
     for (const line of lines) {
       if (!line) { out.push(''); continue; }
@@ -188,7 +201,7 @@
       ...ja.policy.flatMap((p) => [p.title, p.text]),
       ...ja.fighter.flatMap((f) => f.detail.flatMap((d) => [d.title, ...d.body.map((b) => b.text)])),
     ];
-    return [...new Set(texts.flatMap(brToLines).filter(Boolean))];
+    return [...new Set(texts.flatMap(toSegments).filter(Boolean))];
   }
   function toExport() {
     return {

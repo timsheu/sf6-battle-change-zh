@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { createEngine, matchTemplate, splitMarker } from '../src/engine.js';
 
 const glossary = JSON.parse(await readFile(new URL('../src/glossary.json', import.meta.url), 'utf8'));
-const { protect, restore, needsTranslation } = createEngine(Object.values(glossary).flat());
+const { protect, restore, needsTranslation, tokensIntact, inline } = createEngine(Object.values(glossary).flat());
 const run = (s) => {
   const { text, used } = protect(s);
   return restore(text, used); // 不經機翻，直接還原
@@ -33,7 +33,7 @@ test('短片假名詞不會誤中較長的片假名詞', () => {
 });
 
 test('短片假名詞單獨出現時仍會替換', () => {
-  assert.match(run('ターンが'), /轉身/);
+  assert.match(run('ターンが'), /攻守/);
   assert.match(run('ヒット時'), /擊中/);
 });
 
@@ -78,7 +78,7 @@ test('只剩術語的行不需要機翻', () => {
 test('3 位數以上的數值換成占位符，機翻看不到孤立數字', () => {
   const { text, used } = protect('増加量を1250から1750に');
   assert.doesNotMatch(text, /1250|1750/);
-  assert.equal(restore(text, used), '増加量を 1250 から 1750 に');
+  assert.equal(restore(text, used), '增加量を 1250 から 1750 に');
 });
 
 test('帶正負號或單位的數值換成占位符，並統一為半形', () => {
@@ -158,4 +158,55 @@ test('不符合句型的句子回傳 null，照舊整句機翻', () => {
   assert.equal(matchTemplate('ハードノックダウンに変更しました。'), null);
   assert.equal(matchTemplate('始動補正20%を追加しました。'), null);
   assert.equal(matchTemplate('不具合を修正しました。'), null);
+});
+
+// ===== 2026.12.17 逐句審查後的修正 =====
+
+test('長詞擋住短詞誤中：バトルバランス、選択、隙間、空中攻撃', () => {
+  assert.equal(run('全体のバトルバランス'), '全体の對戰平衡'); // 不會變成「バ拐袋魔ス」
+  assert.equal(run('選択肢'), '選項');
+  assert.doesNotMatch(run('隙間'), /破綻/);
+  assert.equal(run('空中攻撃'), '空中攻擊');
+});
+
+test('「N段目」轉成「第 N 段」', () => {
+  assert.equal(run('2段目'), '第 2 段');
+});
+
+test('力度前綴併進招式名，「空中」「〜中」不受影響', () => {
+  assert.equal(run('弱ソニックブレイド'), '輕音速刃');
+  assert.match(run('空中ソニックブレイド'), /空中\s?音速刃/);
+});
+
+test('全形 Ｐ／Ｋ 轉半形後套用通常技表記', () => {
+  assert.match(run('しゃがみ中Ｋ'), /蹲中腳/);
+});
+
+test('只剩占位符與「の」「時」時直接組句，不必送翻', () => {
+  const { text, used, direct } = protect('ガード時の硬直差');
+  assert.equal(direct, true);
+  assert.equal(needsTranslation(text, direct), false);
+  assert.equal(restore(text, used), '防禦時的硬直差');
+});
+
+test('占位符數量檢查：被吃掉或重複都判定為不完整', () => {
+  const { text, used } = protect('ドライブインパクトをジャストパリィした');
+  assert.equal(tokensIntact(text, text), true);
+  assert.equal(tokensIntact(text, text.replace(/ZQA/, '')), false); // 吃掉
+  assert.equal(tokensIntact(text, text + ' ZQB'), false); // 重複
+  assert.match(inline(text, used), /Drive Impact.*Perfect Parry/);
+});
+
+test('行首「・」「■」拆成條列標記', () => {
+  assert.deepEqual(splitMarker('・フェイスブレイカー'), { marker: '・', body: 'フェイスブレイカー' });
+});
+
+test('範本：助詞「も」、「は〜となります」、句子未結束', () => {
+  const t1 = matchTemplate('相手のドライブゲージ増加量も5000⇒3000に変更しています。');
+  assert.equal(t1.build(['對手的 Drive Gauge 增加量', '5000', '3000']), '對手的 Drive Gauge 增加量也由 5000 改為 3000。');
+  const t2 = matchTemplate('※パニッシュカウンター時の減少量は5000⇒5200となります。');
+  assert.equal(t2.build(['Punish Counter 時的減少量', '5000', '5200']), 'Punish Counter 時的減少量由 5000 改為 5200。');
+  const t3 = matchTemplate('ヒット時の硬直差を+24F⇒+23Fに変更し、他のキャラクターと同等の有利状況にしました。');
+  assert.deepEqual(t3.parts.slice(1, 3), ['+24F', '+23F']);
+  assert.equal(t3.build(['擊中時的硬直差', '+24F', '+23F', '與其他角色相同的有利狀況。']), '擊中時的硬直差由 +24F 改為 +23F，與其他角色相同的有利狀況。');
 });
