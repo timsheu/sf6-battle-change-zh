@@ -10,8 +10,8 @@
   /*__ENGINE__*/
   const { protect, restore, needsTranslation } = createEngine(/*__GLOSSARY__*/[]);
   const CATEGORY = { '調整': '調整', '不具合修正': '錯誤修正', '調整・不具合修正': '調整・錯誤修正', '新規': '新增' };
-  // v4：加入數值保護與句型範本，舊版快取的譯文（例如「1250 年」）不再沿用
-  const CACHE_PREFIX = 'sf6-bc-zh-v4:';
+  // v5：句型範本改依實際原文（⇒ 句型、條列標記），舊版快取的譯文不再沿用
+  const CACHE_PREFIX = 'sf6-bc-zh-v5:';
   const PANEL_ID = 'sf6-bc-zh-panel';
 
   if (!/\/6\/buckler\/[^/]+\/battle_change/.test(location.pathname)) {
@@ -99,16 +99,27 @@
     return restore(needsTranslation(p) ? await translator.translate(p) : p, used);
   }
   // 一行可能有多句；只要有一句符合固定句型，就逐句處理：符合的句子套範本，其餘照舊機翻。
-  // 都不符合時整行一起機翻，保留句子之間的上下文。
+  // 都不符合時整行一起機翻，保留句子之間的上下文。行首的「①」「※」先拆下來，翻完再接回。
+  const JA = /[\u3040-\u30ff\u3400-\u9fff]/;
+  const trPart = (x) => (JA.test(x) ? trPlain(x) : x); // 純數值片段不必送翻
+  async function trSentence(x) {
+    const t = matchTemplate(x);
+    if (!t) return trPlain(x);
+    const zh = [];
+    for (const p of t.parts) zh.push(await trPart(p));
+    return t.build(zh);
+  }
   async function trLine(line) {
-    const sentences = line.split(/(?<=。)/).filter((x) => x.trim());
-    if (!sentences.some((x) => matchTemplate(x))) return trPlain(line);
-    const out = [];
-    for (const x of sentences) {
-      const t = matchTemplate(x);
-      out.push(t ? t.build(await trPlain(t.head)) : await trPlain(x));
+    const { marker, body } = splitMarker(line);
+    const sentences = body.split(/(?<=。)/).filter((x) => x.trim());
+    let out;
+    if (!sentences.some((x) => matchTemplate(x))) out = await trPlain(body);
+    else {
+      const zh = [];
+      for (const x of sentences) zh.push(await trSentence(x));
+      out = zh.join('');
     }
-    return out.join('');
+    return marker + out;
   }
   async function tr(text) {
     const lines = brToLines(text);

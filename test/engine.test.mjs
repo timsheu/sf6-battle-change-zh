@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createEngine, matchTemplate } from '../src/engine.js';
+import { createEngine, matchTemplate, splitMarker } from '../src/engine.js';
 
 const glossary = JSON.parse(await readFile(new URL('../src/glossary.json', import.meta.url), 'utf8'));
 const { protect, restore, needsTranslation } = createEngine(Object.values(glossary).flat());
@@ -74,7 +74,6 @@ test('只剩術語的行不需要機翻', () => {
 });
 
 // ===== 數值保護 =====
-// 範例句是依官網英文版內容推測的日文句型，取得實際原文後應以真實句子補測。
 
 test('3 位數以上的數值換成占位符，機翻看不到孤立數字', () => {
   const { text, used } = protect('増加量を1250から1750に');
@@ -94,26 +93,69 @@ test('1～2 位數的純數字與英數混合詞不保護', () => {
   assert.equal(protect('SA3').text, 'SA3');
 });
 
+test('「NF目」轉成「第 NF」', () => {
+  const { text, used } = protect('動作19F目');
+  assert.equal(restore(text, used), '動作第 19F');
+});
+
+test('⇒ 不交給機翻', () => {
+  const { text, used } = protect('硬直差が-3F⇒-2Fとなる');
+  assert.doesNotMatch(text, /⇒/);
+  assert.match(restore(text, used), /-3F ?⇒ ?-2F/);
+});
+
+// ===== 條列標記 =====
+
+test('行首的 ①、※ 拆下來，翻完再接回', () => {
+  assert.deepEqual(splitMarker('②前進距離を増加しました。'), { marker: '②', body: '前進距離を増加しました。' });
+  assert.deepEqual(splitMarker('※OD版は対象となります。'), { marker: '※', body: 'OD版は対象となります。' });
+  assert.deepEqual(splitMarker('前進距離'), { marker: '', body: '前進距離' });
+});
+
 // ===== 句型範本 =====
+// 範例句取自 2026.12.17 版本的實際日文原文。
+// 呼叫端會把 parts 逐一翻譯後交給 build；這裡用固定譯文代替機翻。
+const build = (sentence, zh) => {
+  const t = matchTemplate(sentence);
+  assert.ok(t, `應符合範本：${sentence}`);
+  return { parts: t.parts, out: t.build(zh ?? t.parts) };
+};
 
-test('「A から B に変更」套範本，只把前面的名詞片語交給機翻', () => {
-  const t = matchTemplate('ヒット時のドライブゲージ増加量を1250から1750に変更しました。');
-  assert.equal(t.head, 'ヒット時のドライブゲージ増加量');
-  assert.equal(t.build('擊中時的 Drive Gauge 增加量'), '擊中時的 Drive Gauge 增加量由 1250 改為 1750。');
+test('「A⇒B に変更」：數值片段不送翻，只翻名詞片語', () => {
+  const { parts, out } = build('ガード時の硬直差を+2F⇒+3Fに変更しました。', ['防禦時的硬直差', '+2F', '+3F']);
+  assert.deepEqual(parts, ['ガード時の硬直差', '+2F', '+3F']);
+  assert.equal(out, '防禦時的硬直差由 +2F 改為 +3F。');
 });
 
-test('硬直差這類帶符號與單位的數值', () => {
-  const t = matchTemplate('ガード時の硬直差を－４Ｆから－２Ｆに変更');
-  assert.equal(t.build('防禦時的硬直差。'), '防禦時的硬直差由 -4F 改為 -2F。');
+test('「A⇒B に変更」：括號內的分段數值原樣保留', () => {
+  const s = 'パニッシュカウンター時のドライブゲージ減少量を8000(0+0+8000)⇒10000(1000+1000+8000)に変更しました。';
+  const { parts, out } = build(s, ['Punish Counter 時的 Drive Gauge 減少量', '8000(0+0+8000)', '10000(1000+1000+8000)']);
+  assert.equal(parts[1], '8000(0+0+8000)');
+  assert.equal(out, 'Punish Counter 時的 Drive Gauge 減少量由 8000(0+0+8000) 改為 10000(1000+1000+8000)。');
 });
 
-test('「A 延長／短縮」與「A に変更」', () => {
-  assert.equal(matchTemplate('持続を2F延長しました。').build('持續'), '持續延長 2F。');
-  assert.equal(matchTemplate('全体硬直を1F短縮').build('整體硬直'), '整體硬直縮短 1F。');
-  assert.equal(matchTemplate('ダメージを900に変更しました。').build('傷害'), '傷害改為 900。');
+test('「A⇒B に変更」：「〜から」譯成「起」，影格序數轉成「第 NF」', () => {
+  const a = build('必殺技キャンセル可能タイミングを攻撃持続2Fから⇒1Fからに変更しました。', ['必殺技 cancel 可能時機', '攻擊持續 2F', '1F']);
+  assert.deepEqual(a.parts, ['必殺技キャンセル可能タイミング', '攻撃持続2F', '1F']);
+  assert.equal(a.out, '必殺技 cancel 可能時機由 攻擊持續 2F 起 改為 1F 起。');
+  const b = build('ガード待機判定が発生するタイミングを動作19F目⇒14F目に変更しました。', ['防禦待機判定發生的時機', '動作第 19F', '14F目']);
+  assert.equal(b.out, '防禦待機判定發生的時機由 動作第 19F 改為 第 14F。');
+});
+
+test('「A 延長／増加」與沒有數值的「増加／減少／拡大」', () => {
+  assert.equal(build('のけぞり時間を2F増加しました。', ['硬直時間', '2F']).out, '硬直時間增加 2F。');
+  assert.equal(build('前進距離を増加しました。', ['前進距離']).out, '前進距離增加。');
+  assert.equal(build('ヒットバックを減少しました。', ['擊中推距']).out, '擊中推距減少。');
+});
+
+test('「A→B に変更」與「〇〇を前方に拡大」', () => {
+  assert.equal(build('全体硬直を30F→33Fに変更しました。', ['整體硬直', '30F', '33F']).out, '整體硬直由 30F 改為 33F。');
+  assert.equal(build('攻撃判定を前方に拡大しました。', ['攻擊判定']).out, '攻擊判定向前方擴大。');
+  assert.equal(build('空振り時のやられ判定を前方・上方向に拡大しました。', ['空振時的受擊判定']).out, '空振時的受擊判定向前方與上方擴大。');
 });
 
 test('不符合句型的句子回傳 null，照舊整句機翻', () => {
-  assert.equal(matchTemplate('攻撃判定を前方に拡大しました。'), null);
+  assert.equal(matchTemplate('ハードノックダウンに変更しました。'), null);
+  assert.equal(matchTemplate('始動補正20%を追加しました。'), null);
   assert.equal(matchTemplate('不具合を修正しました。'), null);
 });

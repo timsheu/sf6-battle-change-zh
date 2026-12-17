@@ -33,7 +33,8 @@ export function createEngine(entries) {
   const MAX_TOKENS = 26 * TOKEN_PREFIX.length;
   const tokenOf = (i) => TOKEN_PREFIX[Math.floor(i / 26)] + String.fromCharCode(65 + (i % 26));
 
-  const ARROWS = /[←→↑↓↖↗↘↙]+/g;
+  // ⇒ 是調整前後的分隔符號，機翻常把它整個吞掉（實測「-3F⇒-2F」→「-3F  -2F」），一併保護
+  const ARROWS = /[←→↑↓↖↗↘↙⇒]+/g;
 
   function protect(s) {
     const used = [];
@@ -85,44 +86,69 @@ export function createEngine(entries) {
 
 // ===== 數值 =====
 // 1～2 位數的純數字（例如「2段目」「1回」）不保護，交給機翻處理量詞，譯文較自然。
+// 「19F目」這類影格序數一律保護並轉成「第 19F」（實測機翻會譯成「19F Eyes」）。
 const DIGIT = '0-9０-９';
-const NUMBER_SRC = `(?<![A-Za-z${DIGIT}.])([+＋\\-−－]?)([${DIGIT}]+(?:[.,][${DIGIT}]+)*)(F|Ｆ|フレーム|%|％)?`;
+const UNIT = 'F目|Ｆ目|フレーム目|F|Ｆ|フレーム|%|％';
+const NUMBER_SRC = `(?<![A-Za-z${DIGIT}.])([+＋\\-−－]?)([${DIGIT}]+(?:[.,][${DIGIT}]+)*)(${UNIT})?`;
 const NUMBER = new RegExp(NUMBER_SRC, 'g');
 const isProtectedNumber = (sign, digits, unit) => Boolean(sign || unit) || digits.replace(/[^0-9０-９]/g, '').length >= 3;
-// 全形轉半形、「フレーム」統一為 F，避免譯文混用
+// 全形轉半形、「フレーム」統一為 F、「NF目」轉為「第 NF」，避免譯文混用
 const normalizeNumber = (s) =>
   s
     .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replace(/フレーム|Ｆ/g, 'F')
     .replace(/％/g, '%')
     .replace(/＋/g, '+')
-    .replace(/[−－]/g, '-');
+    .replace(/[−－]/g, '-')
+    .replace(/([+-]?[0-9]+(?:[.,][0-9]+)*)F目/g, '第 $1F');
+
+// ===== 條列標記 =====
+// 「①」「※」這類行首標記，機翻會改成「(1)」「*」而且前後不一致，所以先拆下來、翻完再原樣接回。
+// splitMarker('②前進距離を増加しました。') → { marker: '②', body: '前進距離を増加しました。' }
+export function splitMarker(line) {
+  const m = line.match(/^([①-⑳※]|[0-9]+[.．)）])\s*/);
+  return m ? { marker: m[1], body: line.slice(m[0].length) } : { marker: '', body: line };
+}
 
 // ===== 固定句型範本 =====
-// 調整內容大多是「〇〇を A から B に変更」這類固定句型。比對到範本的句子，句型部分直接組成中文，
-// 只把前面的名詞片語（例如「ヒット時のドライブゲージ増加量」）交給機翻，數值與動詞不經機翻。
+// 依實際原文（2026.12.17 版本匯出檔）統計的常見句型。比對到範本的句子，句型部分直接組成中文，
+// 只把名詞片語等需要翻譯的片段交給機翻，數值與動詞不經機翻。
 //
-// matchTemplate('ダメージを800から900に変更しました。')
-//   → { head: 'ダメージ', build: (zh) => `${zh}由 800 改為 900。` }
-// 比對不到時回傳 null，整句照舊交給機翻。
-const N = `[+＋\\-−－]?[${DIGIT}]+(?:[.,][${DIGIT}]+)*(?:F|Ｆ|フレーム|%|％)?`;
+// matchTemplate('ガード時の硬直差を+2F⇒+3Fに変更しました。')
+//   → { parts: ['ガード時の硬直差', '+2F', '+3F'], build: ([head, a, b]) => `${head}由 ${a} 改為 ${b}。` }
+// parts 由呼叫端逐一翻譯（不含日文的片段不必送翻），再交給 build 組句。比對不到時回傳 null，整句照舊機翻。
+const N = `[+＋\\-−－]?[${DIGIT}]+(?:[.,][${DIGIT}]+)*(?:${UNIT})?`;
 const END = '(?:しました|します|されました|されます)?[。．]?$';
-const VERB = { 延長: '延長', 短縮: '縮短', 増加: '增加', 減少: '減少' };
+const VERB = { 延長: '延長', 短縮: '縮短', 増加: '增加', 減少: '減少', 拡大: '擴大', 縮小: '縮小' };
+const DIRECTION = { 前方: '前方', 後方: '後方', 上方向: '上方', 下方向: '下方', '前方・上方向': '前方與上方', '前方・下方向': '前方與下方' };
+const clean = (s) => normalizeNumber(s).replace(/[。．.\s]+$/, '').trim();
+// 「攻撃持続2Fから⇒1Fから」：「から」表示「從某影格起」，拆下來改成「起」，只翻前面的部分
+const FROM = /から$/;
 const TEMPLATES = [
   {
-    // 「〇〇を A から B に変更／増加／短縮…」：方向由數值本身表達，一律譯為「由 A 改為 B」
-    re: new RegExp(`^(.+)を(${N})から(${N})に(?:変更|増加|減少|延長|短縮|上昇|低下)${END}`),
-    build: (head, [a, b]) => `${head}由 ${normalizeNumber(a)} 改為 ${normalizeNumber(b)}。`,
+    // 「〇〇を A⇒B に変更」：調整內容最常見的句型（少數寫成「A→B」）
+    re: new RegExp(`^(.+)を([^を。]+?)[⇒→]([^。]+?)に変更${END}`),
+    parts: ([head, a, b]) => [head, a.replace(FROM, ''), b.replace(FROM, '')],
+    build: ([head, a, b], [, ra, rb]) =>
+      `${clean(head)}由 ${clean(a)}${FROM.test(ra) ? ' 起' : ''} 改為 ${clean(b)}${FROM.test(rb) ? ' 起' : ''}。`,
   },
   {
     // 「〇〇を A 延長／短縮／増加／減少」
     re: new RegExp(`^(.+)を(${N})(延長|短縮|増加|減少)${END}`),
-    build: (head, [a, verb]) => `${head}${VERB[verb]} ${normalizeNumber(a)}。`,
+    parts: ([head, a]) => [head, a],
+    build: ([head, a], [, , verb]) => `${clean(head)}${VERB[verb]} ${clean(a)}。`,
   },
   {
-    // 「〇〇を A に変更」
-    re: new RegExp(`^(.+)を(${N})に変更${END}`),
-    build: (head, [a]) => `${head}改為 ${normalizeNumber(a)}。`,
+    // 「〇〇を前方に拡大」「〇〇を下方向に縮小」
+    re: new RegExp(`^(.+)を(${Object.keys(DIRECTION).join('|')})に(拡大|縮小)${END}`),
+    parts: ([head]) => [head],
+    build: ([head], [, dir, verb]) => `${clean(head)}向${DIRECTION[dir]}${VERB[verb]}。`,
+  },
+  {
+    // 「〇〇を増加／減少／拡大…しました」（沒有數值）
+    re: new RegExp(`^(.+)を(増加|減少|拡大|縮小|短縮|延長)${END}`),
+    parts: ([head]) => [head],
+    build: ([head], [, verb]) => `${clean(head)}${VERB[verb]}。`,
   },
 ];
 
@@ -131,8 +157,8 @@ export function matchTemplate(sentence) {
   for (const t of TEMPLATES) {
     const m = s.match(t.re);
     if (m) {
-      const [, head, ...rest] = m;
-      return { head, build: (headZh) => t.build(headZh.replace(/[。．.\s]+$/, ''), rest) };
+      const raw = m.slice(1);
+      return { parts: t.parts(raw), build: (zhParts) => t.build(zhParts, raw) };
     }
   }
   return null;
