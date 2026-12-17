@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SF6 調整內容一鍵繁中</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff7f0,#14100d);--ink:light-dark(#1c120c,#f3ebe4);--mut:light-dark(#6b5a4e,#b3a297);--acc:#e8590c;--panel:light-dark(#ffffff,#211913);--line:light-dark(#f0dccd,#3a2b21)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+main{max-width:880px;margin:0 auto;padding:40px 20px 64px}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.08;font-weight:900;margin:0 0 12px}
+h2{font-size:22px;margin:40px 0 12px}
+p{margin:0 0 12px} .mut{color:var(--mut)}
+code{overflow-wrap:anywhere;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+pre{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;font-size:13px;line-height:1.5}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<style>
+.hero{background:var(--acc);color:#fff;border-radius:16px;padding:28px;margin:24px 0 8px;display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:space-between}
+.hero p{margin:0;max-width:440px}
+.bm{display:inline-block;background:#fff;color:#c2410c;font-weight:900;font-size:18px;padding:14px 22px;border-radius:12px;text-decoration:none;cursor:grab;box-shadow:0 4px 0 #9a3412}
+.bm:focus-visible{outline:3px solid #1c120c;outline-offset:3px}
+ol{padding-left:1.3em} li{margin:6px 0}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.feat div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.feat b{display:block;margin-bottom:4px}
+textarea{width:100%;height:90px;font:12px/1.4 ui-monospace,monospace;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+button{font:inherit;font-size:16px;background:var(--ink);color:var(--bg);border:0;border-radius:8px;padding:10px 18px;min-height:44px;cursor:pointer;margin-top:8px}
+details summary{cursor:pointer;font-weight:700;padding:8px 0}
+</style>
+<h1>SF6 調整內容一鍵繁中</h1>
+<p class="mut">Buckler's Boot Camp 的 Battle Change 頁面，繁中版的內容其實還是英文。這個書籤小工具會抓同一版本的日文原文，用 Chrome 內建的翻譯 AI 在本機翻成繁中，32 位角色一次翻完。</p>
+<div class="hero">
+  <p><b>安裝：</b>把右邊按鈕拖曳到書籤列。<br>書籤列沒顯示的話，按 ⌘⇧B（Windows 按 Ctrl+Shift+B）打開。</p>
+  <a class="bm" id="bm" href="{{BOOKMARKLET_ATTR}}" title="拖到書籤列">SF6 繁中翻譯</a>
+</div>
+<p class="mut" style="font-size:14px">拖不過去的話，往下看「手動安裝」。</p>
+
+<h2>使用方式</h2>
+<ol>
+<li>打開任一版本的 Battle Change 頁面，例如 <code>streetfighter.com/6/buckler/zh-hant/battle_change</code>，或 <code>…/battle_change/20261013</code> 這類舊版本頁面。</li>
+<li>點書籤，畫面會蓋上一層翻譯面板，再按「開始翻譯」。</li>
+<li>第一次使用，Chrome 會先下載日文→繁中的翻譯模型，大約十幾秒。接下來翻完整份大約一兩分鐘。</li>
+<li>翻好的結果會存在瀏覽器裡，同一版本再點一次書籤就直接顯示，不用重翻。</li>
+</ol>
+
+<h2>功能</h2>
+<div class="feat">
+<div><b>日文原文翻譯</b>Capcom 的原稿是日文，直接從日文翻，比從英文轉譯更貼近原意。</div>
+<div><b>術語固定</b>Drive Impact、Perfect Parry、硬直差、角色名等詞會先保護起來再翻，譯名前後一致。</div>
+<div><b>英文對照</b>勾選「顯示英文原文」，每一條下面會附上官方英文。</div>
+<div><b>匯出 Markdown</b>一鍵下載整份翻譯，方便存檔或貼到別的地方。</div>
+</div>
+<p class="mut" style="margin-top:12px;font-size:14px">本工具為非官方粉絲作品，與 CAPCOM 無關。需求：桌機版 Chrome 138 以上。翻譯模型在本機執行，不需要 API key，頁面內容也不會送到其他伺服器；書籤只會從本站下載主程式。這是機器翻譯，長段的設計說明讀起來會有點生硬，但招式調整條目大致可讀。</p>
+
+<h2>手動安裝</h2>
+<ol>
+<li>在書籤列按右鍵，選「新增網頁」。</li>
+<li>名稱隨意填，網址欄貼上下面這段（按按鈕複製）。</li>
+</ol>
+<textarea id="code" readonly aria-label="Bookmarklet 程式碼">{{BOOKMARKLET_TEXT}}</textarea>
+<button data-copy="code">複製程式碼</button> <span id="msg" class="mut"></span>
+
+<details><summary>離線版書籤</summary>
+<p>上面的書籤每次使用時，會從本站載入最新的主程式，所以用語表更新後不用重裝。如果你不想依賴外部網站，可以改用離線版：整支程式和用語表都放在書籤裡，但內容很長，而且更新時要重新安裝。</p>
+<textarea id="standalone" readonly aria-label="離線版 Bookmarklet 程式碼">{{STANDALONE_TEXT}}</textarea>
+<button data-copy="standalone">複製離線版程式碼</button>
+</details>
+
+<h2>自訂用語表</h2>
+<p>術語對照的原始檔是 <code>data/glossary.csv</code>，用 Excel 或 Numbers 就能編輯。想改譯名或新增術語，歡迎到 <a href="{{REPO_URL}}">GitHub</a> 發 PR；也可以 fork 後自行建置，產生自己的版本。</p>
+<p><a href="{{REPO_URL}}">GitHub 原始碼</a>｜版本 {{VERSION}}</p>
+</main>
+<script>
+{
+const m=document.getElementById('msg');
+for(const b of document.querySelectorAll('[data-copy]'))b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy);try{await navigator.clipboard.writeText(t.value);m.textContent='已複製';}catch{t.select();m.textContent='請按 ⌘C／Ctrl+C 複製已選取的內容';}});
+document.getElementById('bm').addEventListener('click',e=>{e.preventDefault();m.textContent='請用拖曳的方式把按鈕拉到書籤列';});
+}
+</script>
+</body></html>

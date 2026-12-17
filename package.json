@@ -1,0 +1,23 @@
+{
+  "name": "sf6-battle-change-zh",
+  "version": "1.0.0",
+  "private": true,
+  "description": "一鍵把 Street Fighter 6 Buckler's Boot Camp 的 Battle Change 調整內容翻成繁體中文的 bookmarklet",
+  "type": "module",
+  "license": "MIT",
+  "repository": "https://github.com/timsheu/sf6-battle-change-zh",
+  "scripts": {
+    "glossary": "node scripts/import-csv.mjs data/glossary.csv",
+    "prebuild": "npm run glossary --silent",
+    "build": "node scripts/build.mjs",
+    "pretest": "npm run glossary --silent",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "terser": "^5.36.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "homepage": "https://timsheu.github.io/sf6-battle-change-zh/"
+}

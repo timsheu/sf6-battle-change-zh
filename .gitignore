@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.DS_Store
+# 由 data/glossary.csv 產生
+src/glossary.json
