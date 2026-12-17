@@ -37,7 +37,7 @@ const MARK = '/*__GLOSSARY__*/[]';
 if (!source.includes(MARK)) throw new Error(`src/translator.js 找不到注入點 ${MARK}`);
 const ENGINE_MARK = '/*__ENGINE__*/';
 if (!source.includes(ENGINE_MARK)) throw new Error(`src/translator.js 找不到注入點 ${ENGINE_MARK}`);
-const engine = (await read('src/engine.js')).replace(/^export /m, '');
+const engine = (await read('src/engine.js')).replace(/^export /gm, '');
 const bundled = source.replace(ENGINE_MARK, () => engine).replace(MARK, () => JSON.stringify(unique));
 
 // ascii_only：非 ASCII 字元輸出成 \uXXXX（6 字元），比 URL 編碼的 %XX%XX%XX（9 字元）短

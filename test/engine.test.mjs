@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createEngine } from '../src/engine.js';
+import { createEngine, matchTemplate } from '../src/engine.js';
 
 const glossary = JSON.parse(await readFile(new URL('../src/glossary.json', import.meta.url), 'utf8'));
 const { protect, restore, needsTranslation } = createEngine(Object.values(glossary).flat());
@@ -71,4 +71,49 @@ test('只剩術語的行不需要機翻', () => {
   assert.equal(needsTranslation(protect('立ち中K').text), false);
   assert.equal(needsTranslation(protect('【中】フラッシュナックル').text), false);
   assert.equal(needsTranslation(protect('立ち中Kの硬直差を変更').text), true);
+});
+
+// ===== 數值保護 =====
+// 範例句是依官網英文版內容推測的日文句型，取得實際原文後應以真實句子補測。
+
+test('3 位數以上的數值換成占位符，機翻看不到孤立數字', () => {
+  const { text, used } = protect('増加量を1250から1750に');
+  assert.doesNotMatch(text, /1250|1750/);
+  assert.equal(restore(text, used), '増加量を 1250 から 1750 に');
+});
+
+test('帶正負號或單位的數值換成占位符，並統一為半形', () => {
+  const { text, used } = protect('硬直差を－４Ｆから＋２フレームに');
+  assert.doesNotMatch(text, /[0-9０-９]/);
+  assert.match(restore(text, used), /-4F から \+2F に/);
+});
+
+test('1～2 位數的純數字與英數混合詞不保護', () => {
+  assert.equal(protect('2回').text, '2回');
+  assert.equal(protect('Lv1').text, 'Lv1');
+  assert.equal(protect('SA3').text, 'SA3');
+});
+
+// ===== 句型範本 =====
+
+test('「A から B に変更」套範本，只把前面的名詞片語交給機翻', () => {
+  const t = matchTemplate('ヒット時のドライブゲージ増加量を1250から1750に変更しました。');
+  assert.equal(t.head, 'ヒット時のドライブゲージ増加量');
+  assert.equal(t.build('擊中時的 Drive Gauge 增加量'), '擊中時的 Drive Gauge 增加量由 1250 改為 1750。');
+});
+
+test('硬直差這類帶符號與單位的數值', () => {
+  const t = matchTemplate('ガード時の硬直差を－４Ｆから－２Ｆに変更');
+  assert.equal(t.build('防禦時的硬直差。'), '防禦時的硬直差由 -4F 改為 -2F。');
+});
+
+test('「A 延長／短縮」與「A に変更」', () => {
+  assert.equal(matchTemplate('持続を2F延長しました。').build('持續'), '持續延長 2F。');
+  assert.equal(matchTemplate('全体硬直を1F短縮').build('整體硬直'), '整體硬直縮短 1F。');
+  assert.equal(matchTemplate('ダメージを900に変更しました。').build('傷害'), '傷害改為 900。');
+});
+
+test('不符合句型的句子回傳 null，照舊整句機翻', () => {
+  assert.equal(matchTemplate('攻撃判定を前方に拡大しました。'), null);
+  assert.equal(matchTemplate('不具合を修正しました。'), null);
 });

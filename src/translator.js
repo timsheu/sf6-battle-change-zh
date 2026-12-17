@@ -10,7 +10,8 @@
   /*__ENGINE__*/
   const { protect, restore, needsTranslation } = createEngine(/*__GLOSSARY__*/[]);
   const CATEGORY = { '調整': '調整', '不具合修正': '錯誤修正', '調整・不具合修正': '調整・錯誤修正', '新規': '新增' };
-  const CACHE_PREFIX = 'sf6-bc-zh-v3:';
+  // v4：加入數值保護與句型範本，舊版快取的譯文（例如「1250 年」）不再沿用
+  const CACHE_PREFIX = 'sf6-bc-zh-v4:';
   const PANEL_ID = 'sf6-bc-zh-panel';
 
   if (!/\/6\/buckler\/[^/]+\/battle_change/.test(location.pathname)) {
@@ -62,6 +63,7 @@
       <select data-act="jump"><option value="">跳到角色…</option></select>
       <label><input type="checkbox" data-act="orig"> 顯示英文原文</label>
       <button data-act="md" disabled>下載 Markdown</button>
+      <button data-act="export" disabled title="匯出日文與英文原文，以及目前的逐行譯文（JSON），供人工或其他工具校對">匯出原文 JSON</button>
       <button data-act="retranslate" disabled>清除快取重翻</button>
       <button data-act="close">關閉</button>
       <span class="status">讀取資料中…</span>
@@ -92,15 +94,28 @@
   // ===== 翻譯 =====
   let translator = null;
   const memo = new Map();
+  async function trPlain(s) {
+    const { text: p, used } = protect(s);
+    return restore(needsTranslation(p) ? await translator.translate(p) : p, used);
+  }
+  // 一行可能有多句；只要有一句符合固定句型，就逐句處理：符合的句子套範本，其餘照舊機翻。
+  // 都不符合時整行一起機翻，保留句子之間的上下文。
+  async function trLine(line) {
+    const sentences = line.split(/(?<=。)/).filter((x) => x.trim());
+    if (!sentences.some((x) => matchTemplate(x))) return trPlain(line);
+    const out = [];
+    for (const x of sentences) {
+      const t = matchTemplate(x);
+      out.push(t ? t.build(await trPlain(t.head)) : await trPlain(x));
+    }
+    return out.join('');
+  }
   async function tr(text) {
     const lines = brToLines(text);
     const out = [];
     for (const line of lines) {
       if (!line) { out.push(''); continue; }
-      if (!memo.has(line)) {
-        const { text: p, used } = protect(line);
-        memo.set(line, restore(needsTranslation(p) ? await translator.translate(p) : p, used));
-      }
+      if (!memo.has(line)) memo.set(line, await trLine(line));
       out.push(memo.get(line));
     }
     return out.join('\n');
@@ -150,8 +165,39 @@
       result.fighters.push(fr);
       render(result); // 逐角色顯示進度
     }
+    result.lines = Object.fromEntries(memo); // 逐行譯文，供匯出與日後校對使用
     return result;
   }
+
+  // ===== 匯出 =====
+  // 匯出同一版本的日文、英文原始資料，以及「日文行 → 目前譯文」對照（未翻譯的行為空字串）。
+  // 用途：交給人工或 LLM 校對後，作為預先翻譯的譯文來源。
+  function collectJaLines() {
+    const texts = [
+      ...ja.policy.flatMap((p) => [p.title, p.text]),
+      ...ja.fighter.flatMap((f) => f.detail.flatMap((d) => [d.title, ...d.body.map((b) => b.text)])),
+    ];
+    return [...new Set(texts.flatMap(brToLines).filter(Boolean))];
+  }
+  function toExport() {
+    return {
+      format: 'sf6-bc-zh-export/1',
+      version,
+      url: location.href,
+      exportedAt: new Date().toISOString(),
+      lines: Object.fromEntries(collectJaLines().map((l) => [l, memo.get(l) ?? ''])),
+      ja,
+      en,
+    };
+  }
+  function download(content, type, filename) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type }));
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+  const fileStem = `SF6-${version.replace(/\W+/g, '-')}`;
 
   // ===== 呈現 =====
   function render(r) {
@@ -209,7 +255,9 @@
     $('[data-act="retranslate"]').disabled = false;
     $('[data-act="run"]').disabled = true;
   };
+  $('[data-act="export"]').disabled = false;
   if (result) {
+    for (const [k, v] of Object.entries(result.lines ?? {})) memo.set(k, v); // 讓匯出也帶入快取的譯文
     finish(result);
     setStatus(`${version}｜已載入快取翻譯`);
   }
@@ -233,13 +281,8 @@
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'run') run(); // 按鈕點擊提供下載模型所需的 user gesture
     if (act === 'close') panel.remove();
-    if (act === 'md' && result) {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([toMarkdown(result)], { type: 'text/markdown' }));
-      a.download = `SF6-${version.replace(/\W+/g, '-')}-zh-Hant.md`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    }
+    if (act === 'md' && result) download(toMarkdown(result), 'text/markdown', `${fileStem}-zh-Hant.md`);
+    if (act === 'export') download(JSON.stringify(toExport(), null, 2), 'application/json', `${fileStem}-export.json`);
     if (act === 'retranslate') {
       try { localStorage.removeItem(cacheKey); } catch { /* 略過 */ }
       memo.clear();
