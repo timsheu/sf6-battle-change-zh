@@ -97,13 +97,39 @@
     return;
   }
   const version = ja.title || suffix || 'latest';
-  const cacheKey = CACHE_PREFIX + version;
+  const fileStem = `SF6-${version.replace(/\W+/g, '-')}`;
   setStatus(`${version}｜${ja.fighter.length} 位角色`);
+
+  // ===== 預先譯文 =====
+  // 維護者用 LLM 翻譯並校對後發佈在 GitHub Pages 的 translations/<版本>.json（格式見 README）。
+  // 有對應的段落直接採用，沒有的段落才交給本機機翻；讀取失敗（離線、檔案不存在、格式不符）時全部改用機翻。
+  const PRE_URL = new URL(`translations/${version.replace(/\W+/g, '-')}.json`, /*__HOMEPAGE__*/'https://example.invalid/').href;
+  async function loadPre() {
+    try {
+      const res = await fetch(PRE_URL, { cache: 'no-cache' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const valid =
+        data?.format === 'sf6-bc-zh-pre/1' &&
+        data.lines && typeof data.lines === 'object' &&
+        Object.values(data.lines).every((v) => typeof v === 'string');
+      if (!valid) { console.warn('SF6 繁中翻譯：預先譯文格式不符，改用機翻', PRE_URL); return null; }
+      return data;
+    } catch (e) {
+      console.warn('SF6 繁中翻譯：讀取預先譯文失敗，改用機翻', e);
+      return null;
+    }
+  }
+  const pre = await loadPre();
+  const preLines = pre?.lines ?? {};
+  // 預先譯文更新（revision 改變）時，舊快取不再沿用
+  const cacheKey = CACHE_PREFIX + version + (pre ? `:pre${pre.revision ?? 0}` : '');
 
   // ===== 翻譯 =====
   let translator = null;
   const memo = new Map();
   async function trPlain(s) {
+    translator ??= await getTranslator();
     const { text: p, used, direct } = protect(s);
     if (!needsTranslation(p, direct)) return restore(p, used);
     const out = await translator.translate(p);
@@ -139,7 +165,7 @@
     const out = [];
     for (const line of lines) {
       if (!line) { out.push(''); continue; }
-      if (!memo.has(line)) memo.set(line, await trLine(line));
+      if (!memo.has(line)) memo.set(line, preLines[line] ?? (await trLine(line)));
       out.push(memo.get(line));
     }
     return out.join('\n');
@@ -221,7 +247,6 @@
     a.click();
     URL.revokeObjectURL(a.href);
   }
-  const fileStem = `SF6-${version.replace(/\W+/g, '-')}`;
 
   // ===== 呈現 =====
   function render(r) {
@@ -284,17 +309,19 @@
     for (const [k, v] of Object.entries(result.lines ?? {})) memo.set(k, v); // 讓匯出也帶入快取的譯文
     finish(result);
     setStatus(`${version}｜已載入快取翻譯`);
-  }
+  } else if (pre && collectJaLines().every((l) => l in preLines)) run(); // 預先譯文涵蓋全部段落時不需機翻，直接顯示
 
   async function run() {
     const btn = $('[data-act="run"]');
     btn.disabled = true;
     try {
-      translator ??= await getTranslator();
+      // 有段落需要機翻時，先在按鈕點擊當下建立 translator（下載模型需要 user gesture）
+      const missing = collectJaLines().filter((l) => !(l in preLines)).length;
+      if (missing) translator ??= await getTranslator();
       const r = await translateAll();
       try { localStorage.setItem(cacheKey, JSON.stringify(r)); } catch { /* 快取失敗不影響結果 */ }
       finish(r);
-      setStatus(`${version}｜翻譯完成`);
+      setStatus(`${version}｜翻譯完成${pre ? `（預先譯文${missing ? `，${missing} 段機翻` : ''}）` : '（機翻）'}`);
     } catch (e) {
       setStatus('錯誤：' + e.message);
       btn.disabled = false;

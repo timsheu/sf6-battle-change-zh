@@ -5,7 +5,8 @@
 //   dist/bookmarklet.txt     線上版書籤（只負責載入主程式）
 //   dist/bookmarklet-standalone.txt  離線版書籤（整支程式都在書籤裡）
 //   dist/index.html          安裝頁（GitHub Pages 部署用）
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+//   dist/translations/*.json 預先譯文（從 data/translations/ 驗證後複製）
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { minify } from 'terser';
 
 const root = new URL('../', import.meta.url);
@@ -38,7 +39,13 @@ if (!source.includes(MARK)) throw new Error(`src/translator.js 找不到注入�
 const ENGINE_MARK = '/*__ENGINE__*/';
 if (!source.includes(ENGINE_MARK)) throw new Error(`src/translator.js 找不到注入點 ${ENGINE_MARK}`);
 const engine = (await read('src/engine.js')).replace(/^export /gm, '');
-const bundled = source.replace(ENGINE_MARK, () => engine).replace(MARK, () => JSON.stringify(unique));
+const HOMEPAGE_MARK = "/*__HOMEPAGE__*/'https://example.invalid/'";
+if (!source.includes(HOMEPAGE_MARK)) throw new Error(`src/translator.js 找不到注入點 ${HOMEPAGE_MARK}`);
+const homepageUrl = String(pkg.homepage ?? '').replace(/\/?$/, '/');
+const bundled = source
+  .replace(ENGINE_MARK, () => engine)
+  .replace(MARK, () => JSON.stringify(unique))
+  .replace(HOMEPAGE_MARK, () => JSON.stringify(homepageUrl));
 
 // ascii_only：非 ASCII 字元輸出成 \uXXXX（6 字元），比 URL 編碼的 %XX%XX%XX（9 字元）短
 const { code } = await minify(bundled, { compress: true, mangle: true, format: { comments: false, ascii_only: true } });
@@ -78,6 +85,18 @@ if (/\{\{[A-Z_]+\}\}/.test(page)) throw new Error('安裝頁範本還有未替�
 await mkdir(new URL('dist/', root), { recursive: true });
 await writeFile(new URL('dist/sf6-translator.js', root), bundled);
 await writeFile(new URL('dist/sf6-translator.min.js', root), code);
+
+// 預先譯文：data/translations/*.json 驗證後複製到 dist/translations/
+const preDir = new URL('data/translations/', root);
+const preFiles = (await readdir(preDir).catch(() => [])).filter((f) => f.endsWith('.json'));
+await mkdir(new URL('dist/translations/', root), { recursive: true });
+for (const f of preFiles) {
+  const data = JSON.parse(await read(`data/translations/${f}`));
+  if (data.format !== 'sf6-bc-zh-pre/1' || !data.lines || Object.values(data.lines).some((v) => typeof v !== 'string')) {
+    throw new Error(`data/translations/${f} 格式不符（需要 format: sf6-bc-zh-pre/1 與 lines 物件）`);
+  }
+  await writeFile(new URL(`dist/translations/${f}`, root), JSON.stringify(data));
+}
 await writeFile(new URL('dist/bookmarklet.txt', root), loader + '\n');
 await writeFile(new URL('dist/bookmarklet-standalone.txt', root), standalone + '\n');
 await writeFile(new URL('dist/index.html', root), page);
